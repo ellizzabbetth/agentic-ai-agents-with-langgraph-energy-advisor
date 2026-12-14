@@ -3,6 +3,7 @@ Tools for EcoHome Energy Advisor Agent
 """
 import os
 import random
+import json
 from datetime import datetime, timedelta
 from itertools import groupby
 from math import cos, pi, sin
@@ -491,3 +492,83 @@ TOOL_KIT = [
 def get_agent_tools(self):
     """Get list of available tools for the Energy Advisor"""
     return [t.name for t in TOOL_KIT]
+
+
+
+
+import json
+
+
+def generate_improvement_recommendation(
+    llm_client,
+    question: str,
+    final_response: str,
+    expected_response: dict,
+    scores: dict[str, float],
+    response_feedback: str,
+    model: str | None = None,
+) -> str:
+    """Generate a targeted LLM improvement recommendation when any score < 1.0."""
+    if not scores or all(score >= 1.0 for score in scores.values()):
+        return ""
+
+    unmet_criteria = {k: v for k, v in scores.items() if v < 1.0}
+
+    system_prompt = (
+        "You are an AI evaluation reviewer for a smart-home Energy Advisor agent. "
+        "Given the user's question, the agent's actual final response, the evaluation "
+        "scores, the specific passed/missed checks, and the reference expectations, "
+        "write a concise, actionable recommendation (2-3 sentences) diagnosing what "
+        "the agent missed or got wrong and how to fix it. Do not simply copy or restate "
+        "the reference description verbatim."
+    )
+
+    payload = {
+        "question": question,
+        "unmet_criteria": unmet_criteria,
+        "all_scores": scores,
+        "evaluation_feedback": response_feedback,
+        "actual_response": final_response,
+        "expected_reference": expected_response.get("description", ""),
+    }
+    user_prompt = json.dumps(payload, default=str)
+
+    try:
+        # 1. LangChain ChatModel (e.g., ChatOpenAI in EcoHome)
+        if hasattr(llm_client, "invoke"):
+            from langchain_core.messages import HumanMessage, SystemMessage
+            msg = llm_client.invoke([
+                SystemMessage(content=system_prompt),
+                HumanMessage(content=user_prompt),
+            ])
+            return (getattr(msg, "content", str(msg)) or "").strip()
+
+        # 2. Google GenAI SDK
+        if hasattr(llm_client, "models") and hasattr(llm_client.models, "generate_content"):
+            resp = llm_client.models.generate_content(
+                model=model or "gemini-2.5-flash",
+                contents=[system_prompt, user_prompt],
+            )
+            return (resp.text or "").strip()
+
+        # 3. OpenAI Python SDK
+        if hasattr(llm_client, "chat") and hasattr(llm_client.chat, "completions"):
+            resp = llm_client.chat.completions.create(
+                model=model or "gpt-4o-mini",
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                temperature=0.2,
+            )
+            return (resp.choices[0].message.content or "").strip()
+
+        raise TypeError(f"Unsupported llm_client type: {type(llm_client)}")
+
+    except Exception as exc:
+        ref_desc = expected_response.get("description", "")
+        return (
+            f"LLM recommendation unavailable ({exc}). "
+            f"Review unmet criteria ({', '.join(unmet_criteria.keys())}) "
+            f"against expected behavior: {ref_desc}"
+        ).strip()

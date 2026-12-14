@@ -1,9 +1,17 @@
 """Verification tests for DatabaseManager date range methods and EcoHome historical queries."""
+import json
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
-#pip install sqlite-vec
-from tools import query_energy_usage, query_solar_generation
+from pprint import pprint
+from unittest.mock import MagicMock
+
+# pip install sqlite-vec
+from tools import (
+    generate_improvement_recommendation,
+    query_energy_usage,
+    query_solar_generation,
+)
 
 
 def get_reference_dates(db_path: Path):
@@ -111,6 +119,61 @@ def test_missing_history(ref):
     print(f"[PASS] missing_history ({ref['prior_day']}): 0 records returned cleanly")
 
 
+def test_improvement_recommendation(scenario_feedback=None):
+    """Verify recommendations are generated only when any score is below 1.0."""
+    if scenario_feedback is not None:
+        pprint(scenario_feedback)
+
+    mock_client = MagicMock()
+    mock_response = MagicMock()
+    mock_response.text = (
+        "The agent skipped querying energy_data.db before answering. "
+        "Update the routing/prompt to query historical usage data before responding."
+    )
+    mock_client.models.generate_content.return_value = mock_response
+
+    expected_response = {
+        "description": "Query energy_data.db and report peak kWh and time."
+    }
+
+    failing_test = generate_improvement_recommendation(
+        llm_client=mock_client,
+        model="gemini-2.5-flash",
+        scenario_id="test_failing_scenario",
+        user_query="What was my peak energy usage yesterday?",
+        actual_response="I don't have that data.",
+        tool_calls=[],
+        tool_feedback="Missing required database query tool.",
+        response_feedback="Did not answer the user's question.",
+        scores={"accuracy": 0.0, "completeness": 0.0},
+        expected_response=expected_response,
+    )
+
+    passing_test = generate_improvement_recommendation(
+        llm_client=mock_client,
+        model="gemini-2.5-flash",
+        scenario_id="test_passing_scenario",
+        user_query="What was my peak energy usage yesterday?",
+        actual_response="Peak usage was 4.2 kWh at 6:00 PM.",
+        tool_calls=["query_energy_db"],
+        tool_feedback="Appropriate tool called.",
+        response_feedback="Accurate and complete.",
+        scores={"accuracy": 1.0, "completeness": 1.0},
+        expected_response=expected_response,
+    )
+
+    assert failing_test != "", "Expected non-empty LLM recommendation when a score < 1.0"
+    assert failing_test != expected_response["description"], (
+        "Recommendation should not copy expected_response description verbatim"
+    )
+    assert passing_test == "", "Expected empty string when all scores == 1.0"
+    assert mock_client.models.generate_content.call_count == 1
+
+    print("Failing scenario recommendation:\n", failing_test)
+    print("Passing scenario recommendation:", repr(passing_test))
+    print("[PASS] improvement_recommendation branches verified")
+
+
 def main():
     db_path = Path("data/energy_data.db")
     if not db_path.is_file():
@@ -120,7 +183,8 @@ def main():
     test_historical_ev(ref)
     test_daily_solar(ref)
     test_missing_history(ref)
-    print("\nAll 3 historical database tool checks passed!")
+    test_improvement_recommendation()
+    print("\nAll checks passed!")
 
 
 if __name__ == "__main__":
