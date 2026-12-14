@@ -55,6 +55,16 @@ Create a `.env` file with your Vocareum API key:
 VOCAREUM_API_KEY=your_vocareum_api_key_here
 ```
 
+```
+git clone https://github.com/robertishimurasousa/Udacity-Energy-Advisor.git
+cd Udacity-Energy-Advisor
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip "setuptools>=84.1.0"
+python -m pip install -r requirements.txt
+cp -n .env.example .env
+```
+
 ### 3. Run the Notebooks
 
 Execute the notebooks in order:
@@ -136,6 +146,11 @@ The agent is evaluated on:
 3. Set up your environment variables
 4. Run the notebooks in sequence
 5. Test the agent with your own questions
+
+```
+xcopy ecohome_starter ecohome_solution /E /I
+
+```
 
 ## Contributing
 

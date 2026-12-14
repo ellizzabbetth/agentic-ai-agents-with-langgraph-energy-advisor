@@ -92,27 +92,57 @@ class DatabaseManager:
         finally:
             session.close()
     
-    def get_usage_by_date_range(self, start_date: datetime, end_date: datetime):
-        """Get energy usage records within date range"""
-        session = self.get_session()
-        try:
-            return session.query(EnergyUsage).filter(
-                EnergyUsage.timestamp >= start_date,
-                EnergyUsage.timestamp <= end_date
-            ).order_by(EnergyUsage.timestamp).all()
-        finally:
-            session.close()
-    
-    def get_generation_by_date_range(self, start_date: datetime, end_date: datetime):
+    def get_generation_by_date_range(
+        self,
+        start_date: datetime,
+        end_date: datetime,
+        end_inclusive: bool = True,
+    ):
         """Get solar generation records within date range"""
         session = self.get_session()
         try:
-            return session.query(SolarGeneration).filter(
-                SolarGeneration.timestamp >= start_date,
+            upper_filter = (
                 SolarGeneration.timestamp <= end_date
-            ).order_by(SolarGeneration.timestamp).all()
+                if end_inclusive
+                else SolarGeneration.timestamp < end_date
+            )
+            return (
+                session.query(SolarGeneration)
+                .filter(
+                    SolarGeneration.timestamp >= start_date,
+                    upper_filter,
+                )
+                .order_by(SolarGeneration.timestamp)
+                .all()
+            )
         finally:
             session.close()
+
+    def get_usage_by_date_range(
+            self,
+            start_date: datetime,
+            end_date: datetime,
+            end_inclusive: bool = True,
+        ):
+            """Get energy usage records within date range"""
+            session = self.get_session()
+            try:
+                upper_filter = (
+                    EnergyUsage.timestamp <= end_date
+                    if end_inclusive
+                    else EnergyUsage.timestamp < end_date
+                )
+                return (
+                    session.query(EnergyUsage)
+                    .filter(
+                        EnergyUsage.timestamp >= start_date,
+                        upper_filter,
+                    )
+                    .order_by(EnergyUsage.timestamp)
+                    .all()
+                )
+            finally:
+                session.close()
     
     def get_recent_usage(self, hours: int = 24):
         """Get recent usage records"""
@@ -120,7 +150,7 @@ class DatabaseManager:
         end_time = datetime.now()
         start_time = end_time - timedelta(hours=hours)
         return self.get_usage_by_date_range(start_time, end_time)
-    
+
     def get_recent_generation(self, hours: int = 24):
         """Get recent solar generation records"""
         from datetime import datetime, timedelta
